@@ -30,4 +30,6 @@ __pycache__/
 # Editor e sistema
 .vscode/
 .idea/
-.DS_Storetfplan
+
+.DS_Store
+tfplan
