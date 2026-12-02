@@ -32,3 +32,6 @@ __pycache__/
 .idea/
 .DS_Storetfplan
 .dockerignore
+
+.DS_Store
+tfplan
