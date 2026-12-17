@@ -16,6 +16,7 @@ data "aws_iam_policy_document" "github_deploy" {
       "ecr:CompleteLayerUpload",
       "ecr:PutImage",
       "ecr:DescribeImages",
+      "ecr:BatchGetImage",
     ]
     resources = [aws_ecr_repository.app.arn]
   }

@@ -48,5 +48,5 @@ jobs:
         if: steps.exists.outputs.exists == 'false'
         run: |
           IMAGE=${{ steps.ecr.outputs.registry }}/$ECR_REPOSITORY:${{ steps.tag.outputs.tag }}
-          docker build -t "$IMAGE" app
+          docker build --provenance=false -t "$IMAGE" app
           docker push "$IMAGE"
