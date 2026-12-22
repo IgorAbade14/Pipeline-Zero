@@ -15,10 +15,16 @@ permissions:
 env:
   AWS_REGION: us-east-1
   ECR_REPOSITORY: pipeline-zero-ecr
+  ECS_CLUSTER: pipeline-zero-cluster
+  ECS_SERVICE: pipeline-zero-service
+  ECS_TASK_FAMILY: pipeline-zero
 
 jobs:
   build-push:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      registry: ${{ steps.ecr.outputs.registry }}
     steps:
       - uses: actions/checkout@v4
 
@@ -50,3 +56,46 @@ jobs:
           IMAGE=${{ steps.ecr.outputs.registry }}/$ECR_REPOSITORY:${{ steps.tag.outputs.tag }}
           docker build --provenance=false -t "$IMAGE" app
           docker push "$IMAGE"
+
+  deploy-ecs:
+    needs: build-push
+    runs-on: ubuntu-latest
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Servico esta ativo?
+        id: service
+        run: |
+          STATUS=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" --query 'services[0].status' --output text)
+          echo "status=$STATUS" >> "$GITHUB_OUTPUT"
+
+      - name: Servico desligado, nada a atualizar
+        if: steps.service.outputs.status != 'ACTIVE'
+        run: echo "Servico ECS desligado (status ${{ steps.service.outputs.status }}). A imagem foi enviada ao ECR, mas nao ha o que atualizar." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Baixa a task definition atual
+        if: steps.service.outputs.status == 'ACTIVE'
+        run: aws ecs describe-task-definition --task-definition "$ECS_TASK_FAMILY" --query taskDefinition > task-definition.json
+
+      - name: Troca a imagem na task definition
+        id: render
+        if: steps.service.outputs.status == 'ACTIVE'
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: task-definition.json
+          container-name: app
+          image: ${{ needs.build-push.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ needs.build-push.outputs.tag }}
+          environment-variables: |
+            APP_VERSION=${{ needs.build-push.outputs.tag }}
+
+      - name: Deploy no ECS
+        if: steps.service.outputs.status == 'ACTIVE'
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.render.outputs.task-definition }}
+          service: ${{ env.ECS_SERVICE }}
+          cluster: ${{ env.ECS_CLUSTER }}
+          wait-for-service-stability: true
